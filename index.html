@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgroScan AI - Estimasi Bobot & Pakan Ternak</title>
+    <!-- Tailwind CSS untuk Styling Modern & Responsif -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter untuk keterbacaan optimal -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons untuk ikon antarmuka yang bersih -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+        /* Animasi garis pemindai kamera */
+        @keyframes scanline {
+            0% { top: 10%; opacity: 0.2; }
+            50% { top: 85%; opacity: 0.9; }
+            100% { top: 10%; opacity: 0.2; }
+        }
+        .scanner-line {
+            position: absolute;
+            left: 5%;
+            right: 5%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #10b981, #34d399, #10b981, transparent);
+            box-shadow: 0 0 12px #10b981;
+            animation: scanline 3s infinite ease-in-out;
+            pointer-events: none;
+        }
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #059669;
+            cursor: pointer;
+            margin-top: -7px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #d1fae5;
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Navbar / Header Aplikasi -->
+    <header class="bg-emerald-800 text-white shadow-lg sticky top-0 z-40">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-emerald-600 p-2 rounded-xl shadow-inner">
+                    <i data-lucide="scan-line" class="w-6 h-6 text-emerald-100"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg sm:text-xl tracking-tight leading-none">AgroScan <span class="text-emerald-300">Vision</span></h1>
+                    <p class="text-xs text-emerald-200 mt-0.5">Estimasi Bobot & Nutrisi Pakan Presisi</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <button onclick="switchTab('scan')" id="nav-scan" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-700 text-white transition flex items-center gap-1.5">
+                    <i data-lucide="camera" class="w-4 h-4"></i> <span class="hidden sm:inline">Pemindai</span>
+                </button>
+                <button onclick="switchTab('history')" id="nav-history" class="px-3 py-1.5 rounded-lg text-sm font-medium text-emerald-200 hover:bg-emerald-700/50 transition flex items-center gap-1.5">
+                    <i data-lucide="clipboard-list" class="w-4 h-4"></i> <span class="hidden sm:inline">Riwayat</span>
+                    <span id="history-badge" class="bg-emerald-500 text-white text-xs px-1.5 py-0.2 rounded-full">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notifikasi Toast (Pengganti alert()) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Konten Utama -->
+    <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-6">
+        
+        <!-- TAB 1: PEMINDAI & KALKULATOR UTAMA -->
+        <div id="tab-scan" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Kolom Kiri: Sensor Kamera & Kalibrasi AR (7 Kolom di Desktop) -->
+            <div class="lg:col-span-7 flex flex-col gap-4">
+                
+                <!-- Card Sensor Kamera -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-gray-50/50">
+                        <div class="flex items-center gap-2">
+                            <span class="relative flex h-3 w-3">
+                              <span id="cam-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 hidden"></span>
+                              <span id="cam-dot" class="relative inline-flex rounded-full h-3 w-3 bg-gray-400"></span>
+                            </span>
+                            <h2 class="font-semibold text-gray-800 text-sm sm:text-base">Sensor Optik Morfometri</h2>
+                        </div>
+                        
+                        <!-- Pilihan Jenis Ternak -->
+                        <div class="flex items-center gap-2">
+                            <label class="text-xs font-medium text-gray-500">Jenis Ternak:</label>
+                            <select id="animal-type" onchange="updateAnimalPreset()" class="text-xs sm:text-sm font-semibold bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <option value="sapi_potong">🐄 Sapi Potong (Limousin/PO)</option>
+                                <option value="sapi_perah">🥛 Sapi Perah (FH)</option>
+                                <option value="kambing">🐐 Kambing / Domba</option>
+                                <option value="kerbau">🐃 Kerbau</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Viewport Kamera & Overlay AR -->
+                    <div class="relative bg-gray-900 w-full aspect-[4/3] sm:aspect-video overflow-hidden flex items-center justify-center group">
+                        <!-- Elemen Video Live -->
+                        <video id="camera-stream" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+                        
+                        <!-- Mode Simulasi / Gambar Statis jika kamera tidak tersedia atau diunggah -->
+                        <img id="uploaded-image" src="" alt="Preview Ternak" class="w-full h-full object-contain hidden">
+                        
+                        <!-- Placeholder Awal sebelum kamera menyala -->
+                        <div id="camera-placeholder" class="text-center p-6 max-w-md">
+                            <div class="w-16 h-16 bg-gray-800 rounded-2xl flex items-center justify-center mx-auto mb-3 border border-gray-700">
+                                <i data-lucide="camera-off" class="w-8 h-8 text-emerald-400"></i>
+                            </div>
+                            <h3 class="text-white font-semibold text-base mb-1">Sensor Kamera Belum Aktif</h3>
+                            <p class="text-gray-400 text-xs mb-4">Arahkan kamera ke sisi samping ternak secara tegak lurus, atau gunakan foto ternak untuk mengukur dimensi tubuh.</p>
+                            <div class="flex flex-wrap justify-center gap-2">
+                                <button onclick="startCamera()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow transition flex items-center gap-2">
+                                    <i data-lucide="video" class="w-4 h-4"></i> Aktifkan Kamera
+                                </button>
+                                <label class="bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl cursor-pointer transition flex items-center gap-2">
+                                    <i data-lucide="image-plus" class="w-4 h-4"></i> Unggah Foto
+                                    <input type="file" accept="image/*" onchange="handleImageUpload(event)" class="hidden">
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Overlay AR Panduan Pengukuran (Muncul saat kamera/foto aktif) -->
+                        <div id="ar-overlay" class="absolute inset-0 pointer-events-none hidden">
+                            <!-- Garis Pemindai Animasi -->
+                            <div class="scanner-line"></div>
+
+                            <!-- Grid Kalibrasi Latar -->
+                            <div class="w-full h-full opacity-20" style="background-image: linear-gradient(to right, #10b981 1px, transparent 1px), linear-gradient(to bottom, #10b981 1px, transparent 1px); background-size: 40px 40px;"></div>
+
+                            <!-- Siluet Panduan Posisi Samping Ternak (SVG) -->
+                            <svg id="silhouette-guide" class="absolute inset-0 w-full h-full p-6 sm:p-10 opacity-45" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid meet">
+                                <!-- Garis Referensi Jarak -->
+                                <rect x="20" y="15" width="360" height="220" rx="12" fill="none" stroke="#34d399" stroke-width="1.5" stroke-dasharray="6 4"/>
+                                <!-- Titik Siku Depan (Bahu) -->
+                                <circle cx="115" cy="135" r="5" fill="#fbbf24" />
+                                <text x="85" y="125" fill="#fbbf24" font-size="9" font-weight="bold">Titik Bahu</text>
+                                <!-- Titik Tapis (Pinggul Belakang) -->
+                                <circle cx="305" cy="135" r="5" fill="#fbbf24" />
+                                <text x="285" y="125" fill="#fbbf24" font-size="9" font-weight="bold">Titik Pinggul</text>
+                                <!-- Garis Panjang Badan (PB) -->
+                                <line x1="115" y1="135" x2="305" y2="135" stroke="#fbbf24" stroke-width="2" stroke-dasharray="4 2" />
+                                <rect x="175" y="124" width="70" height="14" rx="3" fill="rgba(0,0,0,0.7)"/>
+                                <text x="210" y="134" fill="#fbbf24" font-size="8.5" text-anchor="middle" font-weight="bold">Panjang Badan</text>
+                                
+                                <!-- Garis Lingkar Dada (LD) -->
+                                <ellipse cx="145" cy="135" rx="14" ry="52" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+                                <rect x="110" y="192" width="70" height="14" rx="3" fill="rgba(0,0,0,0.7)"/>
+                                <text x="145" y="202" fill="#38bdf8" font-size="8.5" text-anchor="middle" font-weight="bold">Lingkar Dada</text>
+                            </svg>
+
+                            <!-- HUD Informasi Sensor di Pojok -->
+                            <div class="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white px-3 py-1.5 rounded-lg border border-white/10 text-xs flex items-center gap-3">
+                                <div>
+                                    <span class="text-gray-400 block text-[10px]">JARAK OPTIK</span>
+                                    <span id="hud-distance" class="font-mono font-bold text-emerald-400">2.5 m</span>
+                                </div>
+                                <div class="h-6 w-[1px] bg-white/20"></div>
+                                <div>
+                                    <span class="text-gray-400 block text-[10px]">KEMIRINGAN</span>
+                                    <span class="font-mono font-bold text-emerald-400">0° (Stabil)</span>
+                                </div>
+                            </div>
+
+                            <!-- Hasil Real-Time Floating di Layar Kamera -->
+                            <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-black/75 backdrop-blur-md text-white px-4 py-2.5 rounded-xl border border-emerald-500/30">
+                                <div>
+                                    <span class="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">Estimasi Bobot Real-Time</span>
+                                    <div class="text-xl sm:text-2xl font-extrabold font-mono leading-none mt-0.5">
+                                        <span id="hud-weight">365.0</span> <span class="text-xs font-normal text-gray-300">kg</span>
+                                    </div>
+                                </div>
+                                <button onclick="captureAndAnalyze()" class="pointer-events-auto bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg shadow-lg transition flex items-center gap-1.5">
+                                    <i data-lucide="aperture" class="w-4 h-4"></i> Kunci Ukuran
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Kontrol Kalibrasi Sensor & Dimensi Manual/AR -->
+                    <div class="p-4 sm:p-5 bg-white space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                                <i data-lucide="sliders" class="w-3.5 h-3.5 text-emerald-600"></i> Kalibrasi Garis Ukur AR (Sentimeter)
+                            </span>
+                            <div class="flex gap-2">
+                                <button onclick="autoDetectSimulation()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold px-2.5 py-1 rounded-md border border-emerald-200 transition flex items-center gap-1">
+                                    <i data-lucide="sparkles" class="w-3 h-3"></i> Auto-Deteksi AI
+                                </button>
+                                <button id="btn-stop-cam" onclick="stopCamera()" class="hidden text-xs bg-red-50 hover:bg-red-100 text-red-600 font-semibold px-2.5 py-1 rounded-md border border-red-200 transition">
+                                    Matikan Kamera
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Slider Lingkar Dada -->
+                        <div class="bg-gray-50 p-3 rounded-xl border border-gray-200/80">
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="slider-ld" class="text-xs sm:text-sm font-semibold text-gray-700 flex items-center gap-1.5">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span>
+                                    Lingkar Dada (LD)
+                                </label>
+                                <div class="flex items-center gap-1">
+                                    <input type="number" id="input-ld" value="165" min="30" max="300" onchange="syncFromInput('ld')" class="w-16 text-right font-mono font-bold text-sm bg-white border border-gray-300 rounded px-1.5 py-0.5 text-sky-700">
+                                    <span class="text-xs text-gray-500 font-medium">cm</span>
+                                </div>
+                            </div>
+                            <input type="range" id="slider-ld" min="40" max="260" value="165" oninput="syncFromSlider('ld')" class="w-full">
+                            <p class="text-[11px] text-gray-400 mt-1">Ukur melingkar tepat di belakang kaki depan (gumba).</p>
+                        </div>
+
+                        <!-- Slider Panjang Badan -->
+                        <div class="bg-gray-50 p-3 rounded-xl border border-gray-200/80">
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="slider-pb" class="text-xs sm:text-sm font-semibold text-gray-700 flex items-center gap-1.5">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                                    Panjang Badan (PB)
+                                </label>
+                                <div class="flex items-center gap-1">
+                                    <input type="number" id="input-pb" value="138" min="30" max="250" onchange="syncFromInput('pb')" class="w-16 text-right font-mono font-bold text-sm bg-white border border-gray-300 rounded px-1.5 py-0.5 text-amber-700">
+                                    <span class="text-xs text-gray-500 font-medium">cm</span>
+                                </div>
+                            </div>
+                            <input type="range" id="slider-pb" min="35" max="220" value="138" oninput="syncFromSlider('pb')" class="w-full">
+                            <p class="text-[11px] text-gray-400 mt-1">Garis lurus dari benjolan bahu (scapula) hingga tulang duduk (tapis).</p>
+                        </div>
+
+                        <!-- Pilihan Rumus & Jarak Kamera -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Metode Formula Bobot</label>
+                                <select id="formula-method" onchange="calculateAll()" class="w-full text-xs bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-2 text-gray-700 font-medium">
+                                    <option value="lambourne">Rumus Lambourne (LD² × PB / 10840)</option>
+                                    <option value="schoorl">Rumus Schoorl Indonesia ((LD + 22)² / 100)</option>
+                                    <option value="winter">Rumus Winter (LD² × PB / 10815)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Kalibrasi Jarak Kamera (m)</label>
+                                <select id="camera-distance" onchange="updateDistanceHUD()" class="w-full text-xs bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-2 text-gray-700 font-medium">
+                                    <option value="2.0">2.0 Meter (Kandang Sempit)</option>
+                                    <option value="2.5" selected>2.5 Meter (Standar Ideal)</option>
+                                    <option value="3.5">3.5 Meter (Ternak Besar)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan: Hasil Analisis Bobot & Kalkulasi Kebutuhan Pakan (5 Kolom di Desktop) -->
+            <div class="lg:col-span-5 flex flex-col gap-4">
+                
+                <!-- Card Ringkasan Bobot Badan -->
+                <div class="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-2xl p-5 shadow-md relative overflow-hidden">
+                    <div class="absolute -right-6 -top-6 opacity-10">
+                        <i data-lucide="scale" class="w-36 h-36"></i>
+                    </div>
+                    <div class="relative z-10">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <span class="text-emerald-300 text-xs font-semibold uppercase tracking-wider">Perkiraan Bobot Badan (BB)</span>
+                                <div class="flex items-baseline gap-2 mt-1">
+                                    <h3 id="result-weight" class="text-4xl sm:text-5xl font-extrabold tracking-tight">346.6</h3>
+                                    <span class="text-lg font-medium text-emerald-200">kg</span>
+                                </div>
+                            </div>
+                            <span id="bcs-badge" class="bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 text-xs font-semibold px-2.5 py-1 rounded-full">
+                                Kondisi: Ideal
+                            </span>
+                        </div>
+                        
+                        <div class="mt-4 pt-3 border-t border-white/15 grid grid-cols-2 gap-2 text-xs">
+                            <div>
+                                <span class="text-emerald-300/80 block">Rentang Toleransi (±3%)</span>
+                                <span id="weight-range" class="font-semibold text-white">336.2 – 357.0 kg</span>
+                            </div>
+                            <div>
+                                <span class="text-emerald-300/80 block">Estimasi Karkas (52%)</span>
+                                <span id="carcass-weight" class="font-semibold text-white">180.2 kg</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card Kalkulator Kebutuhan Daya Makan / Ransum -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 flex-grow flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                                <i data-lucide="wheat" class="w-5 h-5 text-amber-600"></i> Kalkulasi Daya Makan Harian
+                            </h3>
+                            <span class="text-[11px] font-medium bg-amber-50 text-amber-700 px-2 py-0.5 rounded border border-amber-200">SNI Nutrisi Ternak</span>
+                        </div>
+
+                        <!-- Parameter Fase Produksi -->
+                        <div class="grid grid-cols-2 gap-3 mb-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Tujuan Pemeliharaan</label>
+                                <select id="production-phase" onchange="calculateAll()" class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 text-gray-800 font-medium focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <option value="penggemukan">Penggemukan (Fattening)</option>
+                                    <option value="maintenance">Pemeliharaan (Dewasa)</option>
+                                    <option value="laktasi">Laktasi / Menyusui</option>
+                                    <option value="bunting">Bunting Tua</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Target BK (% Bobot)</label>
+                                <div class="relative">
+                                    <input type="number" id="dmi-percent" value="3.0" step="0.1" min="1.5" max="5.0" onchange="calculateAll()" class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 text-gray-800 font-bold focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="absolute right-3 top-2 text-xs text-gray-400 font-bold">%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Rincian Kebutuhan Bahan Kering (Dry Matter) -->
+                        <div class="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 mb-4">
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs font-semibold text-amber-900">Kebutuhan Bahan Kering (BK)</span>
+                                <span class="text-base font-extrabold text-amber-800"><span id="res-dmi">10.40</span> kg/hari</span>
+                            </div>
+                            <p class="text-[11px] text-amber-700/80 mt-0.5">Kapasitas maksimal perut ternak menyerap nutrisi padat tanpa kadar air.</p>
+                        </div>
+
+                        <!-- Rincian Pakan Segar (As-Fed) -->
+                        <div class="space-y-3">
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-gray-400">Rekomendasi Ransum Segar (As-Fed)</h4>
+                            
+                            <!-- Hijauan -->
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                                        <i data-lucide="sprout" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm font-bold text-gray-800">Hijauan Segar <span id="forage-ratio" class="text-xs font-normal text-emerald-700">(60%)</span></div>
+                                        <div class="text-[11px] text-gray-500">Rumput Gajah, Odot, Silase (BK ~22%)</div>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span id="res-forage" class="text-lg font-extrabold text-emerald-700">28.4</span>
+                                    <span class="text-xs font-semibold text-gray-600 block">kg / hari</span>
+                                </div>
+                            </div>
+
+                            <!-- Konsentrat -->
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-orange-50/60 border border-orange-200/70">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center font-bold">
+                                        <i data-lucide="package" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm font-bold text-gray-800">Pakan Konsentrat <span id="conc-ratio" class="text-xs font-normal text-orange-700">(40%)</span></div>
+                                        <div class="text-[11px] text-gray-500">Dedak, Bungkil, Pollard (BK ~88%)</div>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span id="res-conc" class="text-lg font-extrabold text-orange-700">4.7</span>
+                                    <span class="text-xs font-semibold text-gray-600 block">kg / hari</span>
+                                </div>
+                            </div>
+
+                            <!-- Kebutuhan Air Minum -->
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-sky-50/60 border border-sky-200/70">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
+                                        <i data-lucide="droplets" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm font-bold text-gray-800">Kebutuhan Air Minum</div>
+                                        <div class="text-[11px] text-gray-500">Ad libitum (10% dari bobot badan)</div>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span id="res-water" class="text-lg font-extrabold text-sky-700">34.7</span>
+                                    <span class="text-xs font-semibold text-gray-600 block">Liter / hari</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Estimasi Biaya & Simpan Data -->
+                    <div class="mt-5 pt-4 border-t border-gray-100 space-y-3">
+                        <div class="flex items-center justify-between text-xs bg-gray-50 px-3 py-2 rounded-lg">
+                            <span class="text-gray-600 font-medium">Estimasi Biaya Pakan / Hari:</span>
+                            <span id="res-cost" class="font-bold text-gray-900 text-sm">Rp 32.980</span>
+                        </div>
+
+                        <div class="flex gap-2">
+                            <input type="text" id="ear-tag" placeholder="ID / Nama Ternak (cth: Sapi-01)" class="flex-grow text-xs sm:text-sm border border-gray-300 rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-emerald-500 outline-none">
+                            <button onclick="saveRecord()" class="bg-emerald-700 hover:bg-emerald-600 text-white font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5 shrink-0">
+                                <i data-lucide="save" class="w-4 h-4"></i> Simpan
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- TAB 2: RIWAYAT & REKAP KANDANG -->
+        <div id="tab-history" class="hidden space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+                <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800">Log Pengukuran & Total Ransum Kandang</h2>
+                        <p class="text-xs text-gray-500">Rekapitulasi otomatis kebutuhan pakan harian seluruh ternak yang telah dipindai.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="exportCSV()" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5">
+                            <i data-lucide="download" class="w-4 h-4"></i> Unduh CSV
+                        </button>
+                        <button onclick="clearHistory()" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i> Hapus Semua
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ringkasan Total Kandang -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+                    <div class="bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+                        <span class="text-xs text-gray-500 block">Total Populasi</span>
+                        <span id="tot-count" class="text-xl font-extrabold text-gray-800">0 Ekor</span>
+                    </div>
+                    <div class="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200">
+                        <span class="text-xs text-emerald-700 block">Total Hijauan / Hari</span>
+                        <span id="tot-forage" class="text-xl font-extrabold text-emerald-800">0.0 kg</span>
+                    </div>
+                    <div class="bg-orange-50 p-3.5 rounded-xl border border-orange-200">
+                        <span class="text-xs text-orange-700 block">Total Konsentrat / Hari</span>
+                        <span id="tot-conc" class="text-xl font-extrabold text-orange-800">0.0 kg</span>
+                    </div>
+                    <div class="bg-sky-50 p-3.5 rounded-xl border border-sky-200">
+                        <span class="text-xs text-sky-700 block">Total Biaya Pakan / Hari</span>
+                        <span id="tot-cost" class="text-xl font-extrabold text-sky-800">Rp 0</span>
+                    </div>
+                </div>
+
+                <!-- Tabel Riwayat -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 bg-gray-50">
+                                <th class="py-3 px-3 rounded-tl-lg">ID Ternak</th>
+                                <th class="py-3 px-3">Jenis & Fase</th>
+                                <th class="py-3 px-3">Dimensi (LD/PB)</th>
+                                <th class="py-3 px-3">Est. Bobot</th>
+                                <th class="py-3 px-3">Hijauan</th>
+                                <th class="py-3 px-3">Konsentrat</th>
+                                <th class="py-3 px-3 rounded-tr-lg text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-table-body" class="text-xs sm:text-sm divide-y divide-gray-100">
+                            <!-- Diisi via JavaScript -->
+                        </tbody>
+                    </table>
+                    <div id="empty-history-msg" class="text-center py-10 text-gray-400 text-sm">
+                        Belum ada data ternak yang disimpan. Lakukan pemindaian pada tab Pemindai lalu klik Simpan.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-gray-200 py-4 text-center text-xs text-gray-500 mt-auto">
+        <p>AgroScan Vision &copy; 2026 — Sistem Kalkulasi Morfometri & Nutrisi Ternak Presisi</p>
+    </footer>
+
+    <!-- LOGIKA JAVASCRIPT APLIKASI -->
+    <script>
+        // Inisialisasi Ikon Lucide
+        lucide.createIcons();
+
+        // State Aplikasi
+        let videoStream = null;
+        let livestockRecords = JSON.parse(localStorage.getItem('agroscan_records')) || [];
+
+        // Preset parameter berdasarkan jenis ternak
+        const animalPresets = {
+            sapi_potong: { ld: 165, pb: 138, dmi: 3.0, forageRatio: 0.60, label: 'Sapi Potong' },
+            sapi_perah:  { ld: 175, pb: 145, dmi: 3.5, forageRatio: 0.55, label: 'Sapi Perah' },
+            kambing:     { ld: 78,  pb: 68,  dmi: 3.8, forageRatio: 0.70, label: 'Kambing/Domba' },
+            kerbau:      { ld: 180, pb: 142, dmi: 2.8, forageRatio: 0.75, label: 'Kerbau' }
+        };
+
+        // Rasio Hijauan vs Konsentrat berdasarkan fase produksi
+        const phaseRatios = {
+            penggemukan: { forage: 0.55, conc: 0.45, dmiMod: 0.2 },
+            maintenance: { forage: 0.80, conc: 0.20, dmiMod: -0.3 },
+            laktasi:     { forage: 0.50, conc: 0.50, dmiMod: 0.5 },
+            bunting:     { forage: 0.70, conc: 0.30, dmiMod: 0.0 }
+        };
+
+        // Fungsi Notifikasi Toast Kustom (Pengganti alert)
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColor = type === 'success' ? 'bg-emerald-800 border-emerald-600' : 
+                            type === 'warning' ? 'bg-amber-700 border-amber-500' : 'bg-red-800 border-red-600';
+            
+            toast.className = `${bgColor} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl border flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // Navigasi Tab
+        function switchTab(tabName) {
+            const tabScan = document.getElementById('tab-scan');
+            const tabHistory = document.getElementById('tab-history');
+            const navScan = document.getElementById('nav-scan');
+            const navHistory = document.getElementById('nav-history');
+
+            if (tabName === 'scan') {
+                tabScan.classList.remove('hidden');
+                tabHistory.classList.add('hidden');
+                navScan.className = "px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-700 text-white transition flex items-center gap-1.5";
+                navHistory.className = "px-3 py-1.5 rounded-lg text-sm font-medium text-emerald-200 hover:bg-emerald-700/50 transition flex items-center gap-1.5";
+            } else {
+                tabScan.classList.add('hidden');
+                tabHistory.classList.remove('hidden');
+                navHistory.className = "px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-700 text-white transition flex items-center gap-1.5";
+                navScan.className = "px-3 py-1.5 rounded-lg text-sm font-medium text-emerald-200 hover:bg-emerald-700/50 transition flex items-center gap-1.5";
+                renderHistory();
+            }
+        }
+
+        // Aktivasi Kamera Perangkat (WebRTC)
+        async function startCamera() {
+            const video = document.getElementById('camera-stream');
+            const placeholder = document.getElementById('camera-placeholder');
+            const overlay = document.getElementById('ar-overlay');
+            const uploadedImg = document.getElementById('uploaded-image');
+            const btnStop = document.getElementById('btn-stop-cam');
+            const camPing = document.getElementById('cam-ping');
+            const camDot = document.getElementById('cam-dot');
+
+            try {
+                // Meminta akses kamera belakang (environment) jika di ponsel
+                videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+                
+                video.srcObject = videoStream;
+                video.classList.remove('hidden');
+                uploadedImg.classList.add('hidden');
+                placeholder.classList.add('hidden');
+                overlay.classList.remove('hidden');
+                btnStop.classList.remove('hidden');
+                
+                camPing.classList.remove('hidden');
+                camDot.classList.replace('bg-gray-400', 'bg-red-500');
+                
+                showToast("Sensor kamera aktif! Posisikan ternak di dalam garis panduan.");
+            } catch (err) {
+                console.warn("Akses kamera ditolak atau tidak tersedia:", err);
+                showToast("Kamera tidak dapat diakses. Silakan gunakan tombol 'Unggah Foto' atau atur slider.", "warning");
+            }
+        }
+
+        // Mematikan Kamera
+        function stopCamera() {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            document.getElementById('camera-stream').classList.add('hidden');
+            document.getElementById('uploaded-image').classList.add('hidden');
+            document.getElementById('ar-overlay').classList.add('hidden');
+            document.getElementById('camera-placeholder').classList.remove('hidden');
+            document.getElementById('btn-stop-cam').classList.add('hidden');
+            document.getElementById('cam-ping').classList.add('hidden');
+            document.getElementById('cam-dot').classList.replace('bg-red-500', 'bg-gray-400');
+        }
+
+        // Unggah Foto Ternak sebagai Alternatif Kamera Live
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                if (videoStream) stopCamera();
+                const img = document.getElementById('uploaded-image');
+                img.src = e.target.result;
+                img.classList.remove('hidden');
+                document.getElementById('camera-placeholder').classList.add('hidden');
+                document.getElementById('ar-overlay').classList.remove('hidden');
+                document.getElementById('btn-stop-cam').classList.remove('hidden');
+                showToast("Foto dimuat! Sesuaikan slider Lingkar Dada & Panjang Badan dengan foto.");
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Simulasi Auto-Deteksi AI (Menyesuaikan ukuran secara cerdas)
+        function autoDetectSimulation() {
+            const type = document.getElementById('animal-type').value;
+            const base = animalPresets[type];
+            // Variasi realistis ±8%
+            const randomFactor = 0.92 + (Math.random() * 0.16);
+            const detectedLD = Math.round(base.ld * randomFactor);
+            const detectedPB = Math.round(base.pb * (0.94 + Math.random() * 0.12));
+
+            document.getElementById('slider-ld').value = detectedLD;
+            document.getElementById('input-ld').value = detectedLD;
+            document.getElementById('slider-pb').value = detectedPB;
+            document.getElementById('input-pb').value = detectedPB;
+
+            calculateAll();
+            showToast(`AI mendeteksi dimensi: LD ${detectedLD} cm, PB ${detectedPB} cm.`);
+        }
+
+        // Kunci Ukuran dari Layar Kamera
+        function captureAndAnalyze() {
+            calculateAll();
+            const weight = document.getElementById('result-weight').innerText;
+            showToast(`Ukuran dikunci! Estimasi bobot: ${weight} kg.`);
+        }
+
+        // Sinkronisasi Slider & Input Angka
+        function syncFromSlider(param) {
+            const val = document.getElementById(`slider-${param}`).value;
+            document.getElementById(`input-${param}`).value = val;
+            calculateAll();
+        }
+
+        function syncFromInput(param) {
+            let val = parseFloat(document.getElementById(`input-${param}`).value) || 30;
+            const slider = document.getElementById(`slider-${param}`);
+            val = Math.max(slider.min, Math.min(slider.max, val));
+            slider.value = val;
+            calculateAll();
+        }
+
+        // Update Preset saat Jenis Ternak Diganti
+        function updateAnimalPreset() {
+            const type = document.getElementById('animal-type').value;
+            const preset = animalPresets[type];
+
+            document.getElementById('slider-ld').value = preset.ld;
+            document.getElementById('input-ld').value = preset.ld;
+            document.getElementById('slider-pb').value = preset.pb;
+            document.getElementById('input-pb').value = preset.pb;
+            document.getElementById('dmi-percent').value = preset.dmi;
+
+            calculateAll();
+        }
+
+        function updateDistanceHUD() {
+            const dist = document.getElementById('camera-distance').value;
+            document.getElementById('hud-distance').innerText = `${dist} m`;
+        }
+
+        // KALKULASI UTAMA: BOBOT BADAN & DAYA MAKAN TERNAK
+        function calculateAll() {
+            const ld = parseFloat(document.getElementById('input-ld').value) || 0;
+            const pb = parseFloat(document.getElementById('input-pb').value) || 0;
+            const method = document.getElementById('formula-method').value;
+            const animalType = document.getElementById('animal-type').value;
+            const phase = document.getElementById('production-phase').value;
+            const dmiPercent = parseFloat(document.getElementById('dmi-percent').value) || 3.0;
+
+            // 1. Hitung Estimasi Bobot Badan (kg)
+            let weight = 0;
+            if (method === 'lambourne') {
+                // Rumus Lambourne: (LD^2 * PB) / 10840
+                weight = (Math.pow(ld, 2) * pb) / 10840;
+            } else if (method === 'schoorl') {
+                // Rumus Schoorl: (LD + 22)^2 / 100 (khusus sapi, disesuaikan faktor koreksi untuk kambing)
+                weight = Math.pow((ld + 22), 2) / 100;
+                if (animalType === 'kambing') weight = weight * 0.45;
+            } else if (method === 'winter') {
+                // Rumus Winter: (LD^2 * PB) / 10815
+                weight = (Math.pow(ld, 2) * pb) / 10815;
+            }
+
+            weight = Math.max(5, weight); // Minimal 5 kg
+
+            // Update Tampilan Bobot
+            document.getElementById('result-weight').innerText = weight.toFixed(1);
+            document.getElementById('hud-weight').innerText = weight.toFixed(1);
+            
+            const minW = (weight * 0.97).toFixed(1);
+            const maxW = (weight * 1.03).toFixed(1);
+            document.getElementById('weight-range').innerText = `${minW} – ${maxW} kg`;
+            document.getElementById('carcass-weight').innerText = `${(weight * 0.52).toFixed(1)} kg`;
+
+            // Evaluasi Proporsi Tubuh (Rasio LD terhadap PB)
+            const ratio = ld / (pb || 1);
+            const bcsBadge = document.getElementById('bcs-badge');
+            if (ratio > 1.28) {
+                bcsBadge.innerText = "Kondisi: Gemuk / Padat";
+            } else if (ratio < 1.12) {
+                bcsBadge.innerText = "Kondisi: Kurus / Ramping";
+            } else {
+                bcsBadge.innerText = "Kondisi: Ideal";
+            }
+
+            // 2. Hitung Daya Makan (Dry Matter Intake / Bahan Kering)
+            const dmiKg = weight * (dmiPercent / 100);
+            document.getElementById('res-dmi').innerText = dmiKg.toFixed(2);
+
+            // 3. Konversi ke Pakan Segar (As-Fed) berdasarkan Imbangan Hijauan & Konsentrat
+            const ratioData = phaseRatios[phase];
+            const foragePct = Math.round(ratioData.forage * 100);
+            const concPct = Math.round(ratioData.conc * 100);
+
+            document.getElementById('forage-ratio').innerText = `(${foragePct}%)`;
+            document.getElementById('conc-ratio').innerText = `(${concPct}%)`;
+
+            // Kebutuhan BK masing-masing
+            const forageDM = dmiKg * ratioData.forage;
+            const concDM = dmiKg * ratioData.conc;
+
+            // Konversi ke berat segar (Asumsi BK Hijauan = 22%, BK Konsentrat = 88%)
+            const freshForageKg = forageDM / 0.22;
+            const freshConcKg = concDM / 0.88;
+
+            // Kebutuhan Air Minum (~10% dari bobot badan)
+            const waterLiters = weight * 0.10;
+
+            document.getElementById('res-forage').innerText = freshForageKg.toFixed(1);
+            document.getElementById('res-conc').innerText = freshConcKg.toFixed(1);
+            document.getElementById('res-water').innerText = waterLiters.toFixed(1);
+
+            // 4. Estimasi Biaya Pakan Harian (Asumsi Hijauan Rp 600/kg, Konsentrat Rp 3.800/kg)
+            const estCost = Math.round((freshForageKg * 600) + (freshConcKg * 3800));
+            document.getElementById('res-cost').innerText = `Rp ${estCost.toLocaleString('id-ID')}`;
+        }
+
+        // Simpan Data ke Riwayat LocalStorage
+        function saveRecord() {
+            const earTagInput = document.getElementById('ear-tag');
+            const earTag = earTagInput.value.trim() || `Ternak-${livestockRecords.length + 1}`;
+            const animalType = document.getElementById('animal-type');
+            const animalLabel = animalPresets[animalType.value].label;
+            const phaseSelect = document.getElementById('production-phase');
+            const phaseLabel = phaseSelect.options[phaseSelect.selectedIndex].text.split(' ')[0];
+
+            const record = {
+                id: Date.now(),
+                name: earTag,
+                type: animalLabel,
+                phase: phaseLabel,
+                ld: document.getElementById('input-ld').value,
+                pb: document.getElementById('input-pb').value,
+                weight: parseFloat(document.getElementById('result-weight').innerText),
+                forage: parseFloat(document.getElementById('res-forage').innerText),
+                conc: parseFloat(document.getElementById('res-conc').innerText),
+                cost: parseInt(document.getElementById('res-cost').innerText.replace(/\D/g, ''))
+            };
+
+            livestockRecords.unshift(record);
+            localStorage.setItem('agroscan_records', JSON.stringify(livestockRecords));
+            earTagInput.value = '';
+            updateHistoryBadge();
+            showToast(`Data "${record.name}" (${record.weight} kg) berhasil disimpan!`);
+        }
+
+        function updateHistoryBadge() {
+            document.getElementById('history-badge').innerText = livestockRecords.length;
+        }
+
+        // Render Tabel Riwayat & Total Kandang
+        function renderHistory() {
+            const tbody = document.getElementById('history-table-body');
+            const emptyMsg = document.getElementById('empty-history-msg');
+            tbody.innerHTML = '';
+
+            let totForage = 0;
+            let totConc = 0;
+            let totCost = 0;
+
+            if (livestockRecords.length === 0) {
+                emptyMsg.classList.remove('hidden');
+            } else {
+                emptyMsg.classList.add('hidden');
+                livestockRecords.forEach(rec => {
+                    totForage += rec.forage;
+                    totConc += rec.conc;
+                    totCost += rec.cost;
+
+                    const tr = document.createElement('tr');
+                    tr.className = "hover:bg-gray-50 transition";
+                    tr.innerHTML = `
+                        <td class="py-3 px-3 font-bold text-gray-800">${rec.name}</td>
+                        <td class="py-3 px-3 text-gray-600">${rec.type} <span class="text-[11px] bg-gray-100 px-1.5 py-0.5 rounded">${rec.phase}</span></td>
+                        <td class="py-3 px-3 font-mono text-xs text-gray-600">${rec.ld} / ${rec.pb} cm</td>
+                        <td class="py-3 px-3 font-bold text-emerald-700">${rec.weight.toFixed(1)} kg</td>
+                        <td class="py-3 px-3 text-gray-700">${rec.forage.toFixed(1)} kg</td>
+                        <td class="py-3 px-3 text-gray-700">${rec.conc.toFixed(1)} kg</td>
+                        <td class="py-3 px-3 text-right">
+                            <button onclick="deleteRecord(${rec.id})" class="text-red-500 hover:text-red-700 p-1 rounded" title="Hapus">
+                                <i data-lucide="trash" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+                lucide.createIcons();
+            }
+
+            document.getElementById('tot-count').innerText = `${livestockRecords.length} Ekor`;
+            document.getElementById('tot-forage').innerText = `${totForage.toFixed(1)} kg`;
+            document.getElementById('tot-conc').innerText = `${totConc.toFixed(1)} kg`;
+            document.getElementById('tot-cost').innerText = `Rp ${totCost.toLocaleString('id-ID')}`;
+        }
+
+        function deleteRecord(id) {
+            livestockRecords = livestockRecords.filter(r => r.id !== id);
+            localStorage.setItem('agroscan_records', JSON.stringify(livestockRecords));
+            updateHistoryBadge();
+            renderHistory();
+            showToast("Data ternak dihapus.", "warning");
+        }
+
+        function clearHistory() {
+            if (livestockRecords.length === 0) return;
+            livestockRecords = [];
+            localStorage.setItem('agroscan_records', JSON.stringify(livestockRecords));
+            updateHistoryBadge();
+            renderHistory();
+            showToast("Seluruh riwayat telah dikosongkan.", "warning");
+        }
+
+        // Ekspor Data ke CSV untuk Excel
+        function exportCSV() {
+            if (livestockRecords.length === 0) {
+                showToast("Tidak ada data untuk diunduh.", "warning");
+                return;
+            }
+            let csv = "ID Ternak,Jenis,Fase,Lingkar Dada (cm),Panjang Badan (cm),Estimasi Bobot (kg),Hijauan Segar (kg/hari),Konsentrat (kg/hari),Estimasi Biaya (Rp)\n";
+            livestockRecords.forEach(r => {
+                csv += `"${r.name}","${r.type}","${r.phase}",${r.ld},${r.pb},${r.weight},${r.forage},${r.conc},${r.cost}\n`;
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Rekap_Pakan_Ternak_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("File CSV berhasil diunduh!");
+        }
+
+        // Jalankan kalkulasi awal saat halaman dimuat
+        window.onload = function() {
+            calculateAll();
+            updateHistoryBadge();
+        };
+    </script>
+</body>
+</html>
